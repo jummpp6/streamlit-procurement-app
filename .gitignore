@@ -1,4 +1,15 @@
+# ค่าลับ — ห้ามขึ้น GitHub
+.streamlit/secrets.toml
+.env
+*.json.key
+
+# ข้อมูลจริงของหน่วยงาน (ชื่อบุคลากร เลขภาษีร้านค้า) — เก็บใน Google Sheets หรือในเครื่องเท่านั้น
+teachers.xlsx
+shops.xlsx
+app_data/
+
+# ไฟล์ชั่วคราว
 __pycache__/
 *.pyc
-.env
-.streamlit/secrets.toml
+*.tmp
+.DS_Store
