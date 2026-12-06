@@ -1,7 +1,10 @@
-streamlit
+streamlit>=1.37
 pandas
-gspread
-google-auth
-pythainlp
 python-docx
 openpyxl
+pythainlp
+holidays
+pillow
+google-genai
+gspread
+google-auth

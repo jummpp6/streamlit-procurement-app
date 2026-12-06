@@ -1,77 +1,28 @@
 # ==========================================
-# ไฟล์: doc_processor.py (ฉบับสมบูรณ์: ใช้ระบบ Block ครบวงจร)
+# ไฟล์: doc_processor.py
+# เติมข้อมูลลงเทมเพลต Word (.docx) ด้วยระบบ {{TAG}} และ Block {{START_X}}...{{END_X}}
 # ==========================================
 import io
 import re
+
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-
-def to_thai_num(text):
-    if not text:
-        return ""
-    arabic_digits = "0123456789"
-    thai_digits = "๐๑๒๓๔๕๖๗๘๙"
-    return str(text).translate(str.maketrans(arabic_digits, thai_digits))
-
-
-def format_thai_date(date_obj, use_thai=True):
-    if not date_obj:
-        return ""
-
-    THAI_MONTHS = [
-        "",
-        "มกราคม",
-        "กุมภาพันธ์",
-        "มีนาคม",
-        "เมษายน",
-        "พฤษภาคม",
-        "มิถุนายน",
-        "กรกฎาคม",
-        "สิงหาคม",
-        "กันยายน",
-        "ตุลาคม",
-        "พฤศจิกายน",
-        "ธันวาคม",
-    ]
-
-    day = date_obj.day
-    month = THAI_MONTHS[date_obj.month]
-    year = date_obj.year + 543
-
-    if use_thai:
-        day_str = to_thai_num(day)
-        year_str = to_thai_num(year)
-    else:
-        day_str = str(day)
-        year_str = str(year)
-
-    return f"{day_str}  {month}  พ.ศ. {year_str}"
-
-
-def format_budget_money(text, use_thai=True):
-    if not text:
-        return ""
-    clean_str = str(text).replace(",", "").replace(" ", "").replace("บาท", "").strip()
-    try:
-        val = float(clean_str)
-        formatted = f"{int(val):,}" if val.is_integer() else f"{val:,.2f}"
-    except ValueError:
-        formatted = text
-    return to_thai_num(formatted) if use_thai else formatted
+from utils import format_budget_money, format_thai_date, to_thai_num  # noqa: F401  (ส่งต่อให้โมดูลอื่น)
 
 
 def set_font_exact_16(run, font_name="TH SarabunPSK", font_size_pt=16, is_bold=None):
     run.font.name = font_name
     run.font.size = Pt(font_size_pt)
     rPr = run._r.get_or_add_rPr()
-    rFonts = OxmlElement("w:rFonts")
-    rFonts.set(qn("w:ascii"), font_name)
-    rFonts.set(qn("w:hAnsi"), font_name)
-    rFonts.set(qn("w:cs"), font_name)
-    rPr.append(rFonts)
+    rFonts = rPr.find(qn("w:rFonts"))  # ใช้ตัวเดิม ไม่เพิ่มซ้ำ
+    if rFonts is None:
+        rFonts = OxmlElement("w:rFonts")
+        rPr.insert(0, rFonts)
+    for attr in ("ascii", "hAnsi", "cs"):
+        rFonts.set(qn(f"w:{attr}"), font_name)
     if is_bold is not None:
         run.bold = is_bold
 
@@ -80,7 +31,7 @@ def replace_text_in_paragraph(paragraph, replacements, default_font="TH SarabunP
     full_text = "".join([run.text for run in paragraph.runs])
 
     # ลบ Tag START/END ทุกรูปแบบที่อาจค้างอยู่
-    full_text = re.sub(r"\{\{.*?(START|END)_.*?\}\}", "", full_text)
+    full_text = re.sub(r"\{\{[^{}]*?(START|END)_[^{}]*?\}\}", "", full_text)
 
     has_target_key = any(key in full_text for key in replacements.keys())
 
@@ -192,9 +143,12 @@ def clean_unused_rows(doc, shop_count=1, buy_count=3, check_count=3):
         remove_block_by_tags(doc, f"{{{{START_SHOP{i}}}}}", f"{{{{END_SHOP{i}}}}}")
 
         # ลบบล็อกบรรทัดเฉพาะกิจ (เช่น บันทึกสรุป ที่ครอบด้วย START_SHOP_LINE / END_SHOP_LINE)
-        remove_block_by_tags(
-            doc, f"{{{{START_SHOP_LINE{i}}}}}", f"{{{{END_SHOP_LINE{i}}}}}"
-        )
+        # รองรับแท็กเริ่มที่พิมพ์ผิดเป็น START_SHOP{i}_LINE{i} (พบในเทมเพลตไฟล์ที่ 8) ด้วย
+        for start_tag in (
+            f"{{{{START_SHOP_LINE{i}}}}}",
+            f"{{{{START_SHOP{i}_LINE{i}}}}}",
+        ):
+            remove_block_by_tags(doc, start_tag, f"{{{{END_SHOP_LINE{i}}}}}")
 
     # 2. เช็กแท็กกรรมการจัดซื้อส่วนเกิน
     for i in range(buy_count + 1, 4):
@@ -219,7 +173,7 @@ def clean_unused_rows(doc, shop_count=1, buy_count=3, check_count=3):
 
 def remove_remaining_tags(doc):
     """ลบ Tag สัญลักษณ์ START/END ทุกรูปแบบที่อาจหลงเหลืออยู่ออกทั้งหมด"""
-    pattern = re.compile(r"\{\{.*?(START|END)_.*?\}\}")
+    pattern = re.compile(r"\{\{[^{}]*?(START|END)_[^{}]*?\}\}")
 
     def clean_runs(paragraphs):
         for p in paragraphs:
@@ -285,3 +239,32 @@ def process_docx(
     doc.save(output)
     output.seek(0)
     return output
+
+
+_LEFTOVER = re.compile(r"\{\{[^{}]*\}\}")
+
+
+def find_leftover_tags(docx_source):
+    """คืนรายการแท็ก {{...}} ที่ยังเหลือในเอกสาร (รับ bytes, BytesIO หรือ path)"""
+    if isinstance(docx_source, (bytes, bytearray)):
+        docx_source = io.BytesIO(docx_source)
+    doc = Document(docx_source)
+    found = []
+
+    def scan_paragraphs(paragraphs):
+        for p in paragraphs:
+            found.extend(_LEFTOVER.findall(p.text))
+
+    def scan_table(table):
+        for row in table.rows:
+            for cell in row.cells:
+                scan_paragraphs(cell.paragraphs)
+                for nested in cell.tables:
+                    scan_table(nested)
+
+    scan_paragraphs(doc.paragraphs)
+    for t in doc.tables:
+        scan_table(t)
+    for section in doc.sections:
+        scan_paragraphs(section.footer.paragraphs)
+    return sorted(set(found))
