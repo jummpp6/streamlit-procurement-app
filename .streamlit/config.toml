@@ -1,0 +1,10 @@
+# ธีมกลางของแอป (Streamlit อ่านไฟล์นี้ตอนเริ่มต้น — แก้แล้วต้องปิดและรัน streamlit run ใหม่)
+# secondaryBackgroundColor = สีพื้นของช่องกรอก/ช่องเลือก  ·  showWidgetBorder + borderColor = ขอบของช่อง
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#E3EAF5"
+textColor = "#0F172A"
+borderColor = "#7E92B0"
+showWidgetBorder = true
