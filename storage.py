@@ -35,12 +35,12 @@ def sheets_configured():
 
 
 def sheets_enabled():
-    return sheets_configured() and bool(secret("spreadsheet_id"))
+    return sheets_configured() and bool(secret("1k_hSSdF50uYcRZVffPNh0NfpXvbJFjajlG26SRUpYMs"))
 
 
 def storage_problem():
     """ตั้งกุญแจ Google ไว้แต่ลืมใส่ spreadsheet_id -> ข้อความเตือน (อย่างอื่นคืน None)"""
-    if sheets_configured() and not secret("spreadsheet_id"):
+    if sheets_configured() and not secret("1k_hSSdF50uYcRZVffPNh0NfpXvbJFjajlG26SRUpYMs"):
         return "พบ gcp_service_account ใน secrets แต่ยังไม่ได้ตั้ง spreadsheet_id — ตอนนี้ใช้ไฟล์ในเครื่องแทน"
     return None
 
@@ -55,7 +55,7 @@ def _open_spreadsheet():
     from google.oauth2.service_account import Credentials
 
     creds = Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=_SCOPES)
-    return gspread.authorize(creds).open_by_key(str(secret("spreadsheet_id")))
+    return gspread.authorize(creds).open_by_key(str(secret("1k_hSSdF50uYcRZVffPNh0NfpXvbJFjajlG26SRUpYMs")))
 
 
 @st.cache_resource(ttl=600, show_spinner=False)
