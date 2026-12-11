@@ -110,12 +110,12 @@ def _render_result(p, k, result, with_price, apply_fn):
             st.warning(f"⚠️ {flagged} รายการที่ระบบไม่แน่ใจ ดูคอลัมน์ 'ให้ตรวจสอบ' และแก้ให้ถูกต้อง")
         cfg = {
             "name": st.column_config.TextColumn("รายการ", width="large"),
-            "quantity": st.column_config.NumberColumn("จำนวน", min_value=0.0, step=1.0),
+            "quantity": st.column_config.NumberColumn("จำนวน", min_value=0.0),
             "unit": st.column_config.TextColumn("หน่วยนับ"),
             "review": st.column_config.TextColumn("ให้ตรวจสอบ", disabled=True, width="medium"),
         }
         if with_price:
-            cfg["price_per_unit"] = st.column_config.NumberColumn("ราคาต่อหน่วย", min_value=0.0, format="%.2f")
+            cfg["price_per_unit"] = st.column_config.NumberColumn("ราคาต่อหน่วย", min_value=0.0, step=0.01, format="%.2f")
         edited = st.data_editor(init, num_rows="dynamic", use_container_width=True, hide_index=True,
                                 key=k("editor"), column_config=cfg)
         chk = result.get("check") or {}

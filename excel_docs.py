@@ -78,6 +78,41 @@ def _qty(value):
 
 
 # ---------------------------------------------------------------- ตัวช่วยเซลล์
+ROW_H = 21          # ความสูงแถว 1 บรรทัดของตารางสี่สี (pt)
+MAX_LINES = 8       # รายการเดียวสูงสุดกี่บรรทัด (กันแถวสูงเกินจริงถ้าพิมพ์ยาวมาก)
+
+
+def col_width(ws, idx, default=8.43):
+    """ความกว้างคอลัมน์ idx (นับจาก 1) เป็นหน่วยของ Excel (รองรับคอลัมน์ที่ตั้งความกว้างเป็นกลุ่ม)"""
+    for dim in ws.column_dimensions.values():
+        if dim.width and dim.min and dim.max and dim.min <= idx <= dim.max:
+            return float(dim.width)
+    return default
+
+
+def estimate_lines(text, width_chars, font_pt):
+    """จำนวนบรรทัดที่ข้อความต้องใช้ในช่องกว้าง width_chars (ประมาณแบบเผื่อ — แถวสูงเกินดีกว่าข้อความหาย)"""
+    font_pt = font_pt or 11
+    chars_per_line = max(6, int((width_chars * 7 + 5) / (font_pt * 1.333 * 0.45)))
+    total = 0
+    for para in str("" if text is None else text).split("\n"):
+        total += max(1, math.ceil(len(para) * 1.1 / chars_per_line))
+    return min(total, MAX_LINES)
+
+
+def pack_pages(lines, capacity=ITEMS_PER_PAGE, max_items=ITEMS_PER_PAGE):
+    """แบ่งรายการเป็นแผ่นตาม "ความสูง": แผ่นหนึ่งใส่ได้รวมไม่เกิน capacity บรรทัดและไม่เกิน max_items รายการ
+    -> [(เริ่ม, จบ), ...]  (ไม่มีรายการ = 1 แผ่นว่าง)"""
+    pages, start, used = [], 0, 0
+    for i, ln in enumerate(lines):
+        if i > start and (used + ln > capacity or i - start >= max_items):
+            pages.append((start, i))
+            start, used = i, 0
+        used += ln
+    pages.append((start, len(lines)))
+    return pages
+
+
 def _real_cell(ws, row, col):
     cell = ws.cell(row=row, column=col)
     if type(cell).__name__ == "MergedCell":
@@ -191,7 +226,6 @@ def generate_fourcolor_excel(
     mapping = build_mapping(receiver, receiver_sub, total_amount, department, budget_type, parcel_no, extra)
 
     n_items = len(items)
-    total_pages = max(1, math.ceil(n_items / ITEMS_PER_PAGE))
 
     # จดสไตล์ของแถวต้นแบบ "ก่อน" แก้ไขใดๆ และสร้างชีตทุกแผ่นจากต้นแบบที่ยังสะอาด
     styles = {}
@@ -199,6 +233,12 @@ def generate_fourcolor_excel(
         for c in range(1, FC_COLS + 1):
             cell = ws0.cell(row=r, column=c)
             styles[(r, c)] = (copy(cell.font), copy(cell.border))
+
+    # ชื่อรายการยาว: แถวขยายสูงตามจำนวนบรรทัด และแบ่งแผ่นตามความสูงรวม (ไม่ใช่นับแค่ 19 รายการ) กันพิมพ์ล้นหน้า
+    name_w, name_pt = col_width(ws0, 3), styles[(FC_START_ROW, 3)][0].sz or 14
+    lines = [estimate_lines(n, name_w, name_pt) for n in items["name"]]
+    pages = pack_pages(lines)
+    total_pages = len(pages)
     sheets = [ws0] + [wb.copy_worksheet(ws0) for _ in range(total_pages - 1)]
     for i, ws in enumerate(sheets):
         ws.title = FOURCOLOR_SHEET if total_pages == 1 else f"{FOURCOLOR_SHEET}_{i + 1}"
@@ -211,13 +251,12 @@ def generate_fourcolor_excel(
         return border
 
     for page_idx, ws in enumerate(sheets):
-        start = page_idx * ITEMS_PER_PAGE
-        end = min(start + ITEMS_PER_PAGE, n_items)
+        start, end = pages[page_idx]
         page = items.iloc[start:end]
         row = FC_START_ROW
 
         for local_i, item in enumerate(page.itertuples(index=False)):
-            ws.row_dimensions[row].height = 21
+            ws.row_dimensions[row].height = ROW_H * lines[start + local_i]
             u_baht, u_sat = format_baht_satang(item.price_per_unit)
             t_baht, t_sat = format_baht_satang(item.total_price)
             _set(ws, row, 1, start + local_i + 1)
@@ -240,6 +279,9 @@ def generate_fourcolor_excel(
             diag.diagonalUp = True
             _real_cell(ws, row, 7).border = diag
 
+            for col in (8, 9, 10, 11):  # ราคา/สตางค์: อยู่กึ่งกลางแนวตั้งเมื่อแถวสูงหลายบรรทัด (คงแนวนอนตามเทมเพลต)
+                price_cell = _real_cell(ws, row, col)
+                price_cell.alignment = Alignment(horizontal=price_cell.alignment.horizontal, vertical="center")
             _real_cell(ws, row, 1).alignment = _center()
             _real_cell(ws, row, 3).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
             for col in (4, 5, 6):
@@ -247,10 +289,23 @@ def generate_fourcolor_excel(
             row += 1
 
         # แถว "หมดรายการ" (เฉพาะแผ่นสุดท้าย) และแถวว่างที่เหลือ
+        # ความสูงรวมของแผ่นคงที่: แถวรายการสูงขึ้นเท่าไร แถวว่างที่เหลือบีบลงเท่านั้น (แถวว่างเต็มที่ 1 บรรทัด)
         is_last = page_idx == total_pages - 1
         first_blank = True
+        rest = FC_END_ROW - row + 1
+        pool = max(ROW_H * ITEMS_PER_PAGE - ROW_H * sum(lines[start:end]), 0.0)
         while row <= FC_END_ROW:
-            ws.row_dimensions[row].height = 21
+            if is_last and first_blank:
+                blank_h = min(ROW_H, pool)
+            else:
+                blank_h = min(ROW_H, pool / max(rest, 1))
+            pool = max(pool - blank_h, 0.0)
+            rest -= 1
+            if blank_h < 1.0:      # แผ่นเต็มด้วยแถวสูง: ซ่อนแถวว่างที่เหลือ ความสูงรวมต่อแผ่นจะได้ไม่เกิน
+                ws.row_dimensions[row].hidden = True
+                ws.row_dimensions[row].height = 1
+            else:
+                ws.row_dimensions[row].height = blank_h
             for col in range(1, FC_COLS + 1):
                 _real_cell(ws, row, col).border = blank_border(row, col)
                 if col == 7:
@@ -311,18 +366,27 @@ def _fill_space_rows(ws, start_row, items):
         src = ws.cell(row=start_row, column=c)
         tpl[c] = (copy(src.font), copy(src.alignment))
 
+    # ชื่อรายการยาว: ตัดบรรทัดในช่อง + ขยายความสูงแถว + แบ่งแผ่นตามความสูง
+    base_h = ws.row_dimensions[start_row].height
+    name_w = col_width(ws, 2) if is_space_sheet else sum(col_width(ws, c) for c in (2, 3, 4))
+    name_pt = tpl[2][0].sz or 14
+    lines = [estimate_lines(n, name_w, name_pt) for n in items["name"]]
+    per_line = max(base_h or 0, name_pt * 1.4, 15)
+    pages = pack_pages(lines)
+    break_after = {end - 1 for _, end in pages[:-1]}
+
     # เลื่อนเซลล์ที่ merge อยู่ใต้แถวต้นแบบลงตามจำนวนแถวที่เพิ่ม
     shifted = [(r.min_row, r.min_col, r.max_row, r.max_col) for r in ws.merged_cells.ranges if r.min_row > start_row]
     for r in [r for r in list(ws.merged_cells.ranges) if r.min_row > start_row]:
         ws.unmerge_cells(str(r))
-    page_breaks = (n_items - 1) // ITEMS_PER_PAGE
+    page_breaks = len(pages) - 1
     shift = (n_items - 1) + page_breaks * 2
     if shift > 0:
         ws.insert_rows(start_row + 1, amount=shift)
     for min_r, min_c, max_r, max_c in shifted:
         ws.merge_cells(start_row=min_r + shift, start_column=min_c, end_row=max_r + shift, end_column=max_c)
 
-    row = start_row
+    row, page_no = start_row, 1
     for idx, item in enumerate(items.itertuples(index=False)):
         if is_space_sheet:
             values = {1: idx + 1, 2: item.name, 3: _qty(item.quantity), 4: item.unit}
@@ -344,15 +408,20 @@ def _fill_space_rows(ws, start_row, items):
                     cell.alignment = copy(tpl[col][1])
         for col in centered:
             ws.cell(row=row, column=col).alignment = Alignment(horizontal="center", vertical="center")
+        name_cell = ws.cell(row=row, column=2)
+        name_cell.alignment = Alignment(horizontal=name_cell.alignment.horizontal or "left", vertical="center", wrap_text=True)
+        if lines[idx] > 1:
+            ws.row_dimensions[row].height = per_line * lines[idx]
 
-        if (idx + 1) % ITEMS_PER_PAGE == 0 and (idx + 1) < n_items:
+        if idx in break_after:
             row += 1
             for col in range(1, max_cols + 1):
                 ws.cell(row=row, column=col).border = empty
             row += 1
             ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_cols)
             cont = ws.cell(row=row, column=1)
-            cont.value = f"(ต่อแผ่น {((idx + 1) // ITEMS_PER_PAGE) + 1})"
+            page_no += 1
+            cont.value = f"(ต่อแผ่น {page_no})"
             cont.alignment = Alignment(horizontal="right", vertical="center")
             for col in range(1, max_cols + 1):
                 ws.cell(row=row, column=col).border = empty

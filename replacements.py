@@ -99,6 +99,7 @@ def build_replacements(f, mode):
         "{{FISCAL_YEAR}}": to_thai_num(fiscal_year_be(f["doc_date"])) if f.get("doc_date") else "",
         "{{DIRECTOR_NAME}}": f.get("director_name") or "",
         "{{PROCUREMENT_HEAD_NAME}}": f.get("head_name") or "",
+        "{{DEPUTY_RESOURCES_NAME}}": f.get("deputy_name") or "",   # รองผู้อำนวยการฝ่ายทรัพยากร (ใช้กับเทมเพลตสี่สีเป็นหลัก)
     }
 
     # ผู้ขาย/ผู้รับจ้างรายที่ 2-4

@@ -43,13 +43,13 @@ def render_fourcolor_page():
             doc_date = date_input_th("วันที่เอกสาร", datetime.date.today(), f"{p}_doc_date")
             if doc_date:
                 st.caption(f"📆 ปีงบประมาณ {to_thai_num(fiscal_year_be(doc_date))} (คำนวณอัตโนมัติจากวันที่เอกสาร)")
-            director = name_picker("ผู้อำนวยการ", f"{p}_director", {}, person_options)
+            deputy = name_picker("รองผู้อำนวยการฝ่ายทรัพยากร", f"{p}_deputy", {}, person_options)
             head = name_picker("หัวหน้างานพัสดุ", f"{p}_head", {}, person_options)
 
     with st.container(border=True):
         items_df, receivers, total, matched = _section_items(m, person_options, [], None, show_budget_warning=False)
         main = dict(project_name=project_name, department=department, budget_type_text=budget_type_text,
                     doc_no="", doc_date=doc_date)
-        _items_downloads(m, items_df, receivers, total, matched, main, parcel_no, director, head)
+        _items_downloads(m, items_df, receivers, total, matched, main, parcel_no, "", head, deputy)
     if not (project_name.strip() and department.strip()):
         st.caption("💡 ยังไม่ได้กรอกชื่อโครงการหรือแผนก — ช่องนั้นในเอกสารจะว่างไว้")

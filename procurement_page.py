@@ -35,7 +35,7 @@ _AUTO_NAMES = {"dept", "budget_source", "sub_grant", "sub_budget", "buy_count_se
 def _is_auto_key(mode_key, key):
     """ค่าที่จำให้อัตโนมัติทุกครั้ง: แผนก, แหล่งเงิน, กรรมการ (ไม่รวมโครงการ/ร้านค้า/ตัวเลข)"""
     name = key[len(mode_key) + 1:]
-    return name in _AUTO_NAMES or name.startswith(("buy", "check", "director", "head"))
+    return name in _AUTO_NAMES or name.startswith(("buy", "check", "director", "head", "deputy"))
 
 
 def _ensure_defaults(m):
@@ -160,11 +160,15 @@ def _section_committee(m, person_options, acad_by_name):
                      help="อัปโหลดไฟล์ Excel รายชื่อครู/ร้านค้าใหม่"):
             update_data_dialog()
     st.markdown("##### ✍️ ผู้ลงนามประจำหน่วยงาน")
-    s1, s2 = st.columns(2, gap="large")
-    with s1:
+    sign_cols = st.columns(3 if m.has_price else 2, gap="large")
+    with sign_cols[0]:
         director = name_picker("ผู้อำนวยการ", f"{p}_director", defaults, person_options)
-    with s2:
+    with sign_cols[1]:
         head = name_picker("หัวหน้างานพัสดุ", f"{p}_head", defaults, person_options)
+    deputy = ""
+    if m.has_price:   # ใช้กับเทมเพลตสี่สี ({{DEPUTY_RESOURCES_NAME}})
+        with sign_cols[2]:
+            deputy = name_picker("รองผู้อำนวยการฝ่ายทรัพยากร", f"{p}_deputy", defaults, person_options)
 
     n1, n2 = st.columns(2, gap="large")
     counts = [1, 2, 3]
@@ -200,7 +204,7 @@ def _section_committee(m, person_options, acad_by_name):
                                                    positions=first_positions if i == 0 else None))
             else:
                 check_persons.append(("", "", ""))
-    return buy_count, check_count, buy_persons, check_persons, director, head
+    return buy_count, check_count, buy_persons, check_persons, director, head, deputy
 
 
 def _section_vendors(m, df_shops, names, item_count_raw):
@@ -351,11 +355,11 @@ def _section_items(m, person_options, check_persons, budget_num, show_budget_war
     cfg = {
         "name": st.column_config.TextColumn("รายการ" if m.has_price else "รายการพัสดุ / รายละเอียดสเปค / ขอบเขตงาน",
                                             width="large"),
-        "quantity": st.column_config.NumberColumn("จำนวน", min_value=0.0, step=1.0),
+        "quantity": st.column_config.NumberColumn("จำนวน", min_value=0.0),
         "unit": st.column_config.TextColumn("หน่วยนับ"),
     }
     if m.has_price:
-        cfg["price_per_unit"] = st.column_config.NumberColumn("ราคาต่อหน่วย (บาท)", min_value=0.0, step=1.0, format="%.2f")
+        cfg["price_per_unit"] = st.column_config.NumberColumn("ราคาต่อหน่วย (บาท)", min_value=0.0, step=0.01, format="%.2f")
     edited = st.data_editor(st.session_state[init_key], num_rows="dynamic", use_container_width=True, hide_index=True,
                             key=f"{p}_items_editor", column_config=cfg)
     st.session_state[f"{p}_items_saved"] = pd.DataFrame(edited).copy()   # จำไว้ใช้ตอน "เพิ่มต่อท้าย"
@@ -381,7 +385,7 @@ def _section_items(m, person_options, check_persons, budget_num, show_budget_war
     return items_df, receivers, total, matched
 
 
-def _items_downloads(m, items_df, receivers, total, matched, main, parcel_no, director, head):
+def _items_downloads(m, items_df, receivers, total, matched, main, parcel_no, director, head, deputy=""):
     """ปุ่มดาวน์โหลดเอกสารสี่สี / รายละเอียดคุณลักษณะ (แยกปุ่ม) — เปิดใช้เมื่อมีรายการและราคารวมตรงวงเงิน"""
     p = m.key
     fc_path, sp_path = find_template("fourcolor_template.xlsx"), find_template("space.xlsx")
@@ -397,7 +401,7 @@ def _items_downloads(m, items_df, receivers, total, matched, main, parcel_no, di
         with b2:
             st.button("📥 รายละเอียดคุณลักษณะ", disabled=True, use_container_width=True, help=reason, key=f"{p}_dl_sp_off")
         return
-    extra = _extra_vars(dict(main, director_name=director, head_name=head))
+    extra = _extra_vars(dict(main, director_name=director, head_name=head, deputy_name=deputy))
     fc_bytes, sp_bytes = _build_excels(
         items_df.to_dict("records"), receivers[0], receivers[1], total, main["project_name"], main["department"],
         main["budget_type_text"], parcel_no, fc_path, os.path.getmtime(fc_path), sp_path, os.path.getmtime(sp_path),
@@ -462,6 +466,7 @@ def _extra_vars(f):
         "FISCAL_YEAR": to_thai_num(fiscal_year_be(f["doc_date"])) if f.get("doc_date") else "",
         "DIRECTOR_NAME": f.get("director_name") or "",
         "PROCUREMENT_HEAD_NAME": f.get("head_name") or "",
+        "DEPUTY_RESOURCES_NAME": f.get("deputy_name") or "",
     }
 
 
@@ -537,7 +542,7 @@ def render_page(m: Mode):
         main = _section_main(m)
     person_options, acad_by_name = load_teacher_data()
     with st.container(border=True):
-        buy_count, check_count, buy_persons, check_persons, director, head = _section_committee(
+        buy_count, check_count, buy_persons, check_persons, director, head, deputy = _section_committee(
             m, person_options, acad_by_name)
 
     df_shops = load_shops_data()
@@ -551,13 +556,13 @@ def render_page(m: Mode):
         items_df, receivers, items_total, items_match = _section_items(m, person_options, check_persons,
                                                                         main["budget_num"])
         if m.has_price:
-            _items_downloads(m, items_df, receivers, items_total, items_match, main, parcel_no, director, head)
+            _items_downloads(m, items_df, receivers, items_total, items_match, main, parcel_no, director, head, deputy)
     step = 7
 
     form = dict(main, parcel_no=parcel_no, submit_no=submit_no, report_date=report_date, order_date=order_date,
                 check_date=check_date, shop_count=shop_count, buy_count=buy_count, check_count=check_count,
                 vendors=vendors, buy_persons=buy_persons, check_persons=check_persons,
-                director_name=director, head_name=head)
+                director_name=director, head_name=head, deputy_name=deputy)
     replacements, derived = build_replacements(form, m)
 
     with st.container(border=True):
