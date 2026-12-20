@@ -43,6 +43,16 @@ def vendor_info(raw):
     }
 
 
+def excel_extra_vars(f):
+    """ตัวแปรเพิ่มสำหรับไฟล์ Excel (สี่สี/Space) — ไฟล์ Excel ใช้ "เลขอารบิก" (ต่างจากไฟล์ Word ที่เป็นเลขไทย)"""
+    return {
+        "FISCAL_YEAR": str(fiscal_year_be(f["doc_date"])) if f.get("doc_date") else "",
+        "DIRECTOR_NAME": f.get("director_name") or "",
+        "PROCUREMENT_HEAD_NAME": f.get("head_name") or "",
+        "DEPUTY_RESOURCES_NAME": f.get("deputy_name") or "",
+    }
+
+
 def build_replacements(f, mode):
     """f: ข้อมูลจากฟอร์ม (dict) -> (replacements, derived)
 

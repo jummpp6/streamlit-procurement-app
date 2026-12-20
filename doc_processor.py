@@ -10,7 +10,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-from utils import format_budget_money, format_thai_date, to_thai_num  # noqa: F401  (ส่งต่อให้โมดูลอื่น)
+from utils import format_budget_money, format_thai_date, thai_digits_in_text, to_thai_num  # noqa: F401  (ส่งต่อให้โมดูลอื่น)
 
 
 def set_font_exact_16(run, font_name="TH SarabunPSK", font_size_pt=16, is_bold=None):
@@ -200,8 +200,39 @@ def remove_trailing_empty_paragraphs(doc):
             break
 
 
+def convert_paragraph_digits(p_element):
+    """แปลงเลขอารบิกในย่อหน้า 1 ย่อหน้าเป็นเลขไทย ทำทั้งย่อหน้า (ไม่ใช่ทีละ run) เพื่อให้รู้ว่าเลขติดตัวอักษรอังกฤษ
+    แม้ถูกแยกคนละ run  ไม่แตะรูปแบบตัวอักษร (แก้เฉพาะข้อความ)"""
+    nodes = list(p_element.iter(qn("w:t")))
+    if not nodes:
+        return
+    texts = [n.text or "" for n in nodes]
+    converted = thai_digits_in_text("".join(texts))
+    if converted == "".join(texts):
+        return
+    pos = 0
+    for node, old in zip(nodes, texts):
+        node.text = converted[pos:pos + len(old)]
+        pos += len(old)
+
+
+def convert_document_digits(doc):
+    """เลขไทยทั้งไฟล์ Word: เนื้อหา ตาราง (รวมตารางซ้อน) กล่องข้อความ หัวกระดาษ ท้ายกระดาษ"""
+    roots = [doc.element.body]
+    for section in doc.sections:
+        for part in (section.header, section.footer, section.first_page_header, section.first_page_footer,
+                     section.even_page_header, section.even_page_footer):
+            try:
+                roots.append(part._element)
+            except Exception:
+                pass
+    for root in roots:
+        for p in root.iter(qn("w:p")):
+            convert_paragraph_digits(p)
+
+
 def process_docx(
-    file_path, replacements_processed, shop_count=1, buy_count=3, check_count=3
+    file_path, replacements_processed, shop_count=1, buy_count=3, check_count=3, thai_digits=True
 ):
     doc = Document(file_path)
 
@@ -234,6 +265,10 @@ def process_docx(
             p.text = ""
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
+
+    # 7. เลขไทยทั้งไฟล์ (ค่าที่ดึงมาตรงๆ เช่น วิทยฐานะ "คศ.4" -> "คศ.๔")
+    if thai_digits:
+        convert_document_digits(doc)
 
     output = io.BytesIO()
     doc.save(output)

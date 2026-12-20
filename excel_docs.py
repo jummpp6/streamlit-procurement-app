@@ -128,6 +128,18 @@ def _set(ws, row, col, value):
     return cell
 
 
+def _put_baht_satang(ws, row, baht_col, baht, sat_col, sat, force_int=False):
+    """เขียนจำนวนเงินแยก 2 ช่อง: ช่องบาท = จำนวนเต็ม | ช่องสตางค์ = ตัวเลข 2 หลัก (5 -> 05) หรือ "-" เมื่อไม่มีสตางค์
+    ตั้งรูปแบบตัวเลขเองเสมอ ไม่พึ่งเทมเพลต (เทมเพลตบางรุ่นตั้งช่องรวมเป็น #,##0.00 ทำให้ขึ้น 86.00 | 21)"""
+    c1 = _set(ws, row, baht_col, baht)
+    if force_int or "." in (c1.number_format or ""):
+        c1.number_format = "#,##0"
+    c2 = _set(ws, row, sat_col, "-" if sat == "-" else int(sat))
+    if sat != "-":
+        c2.number_format = "00"
+    return c1, c2
+
+
 def _center(wrap=False):
     return Alignment(horizontal="center", vertical="center", wrap_text=wrap)
 
@@ -264,10 +276,8 @@ def generate_fourcolor_excel(
             _set(ws, row, 4, "ป")
             _set(ws, row, 5, item.unit)
             _set(ws, row, 6, _qty(item.quantity))
-            _set(ws, row, 8, u_baht)
-            _set(ws, row, 9, u_sat)
-            _set(ws, row, 10, t_baht)
-            _set(ws, row, 11, t_sat)
+            _put_baht_satang(ws, row, 8, u_baht, 9, u_sat)
+            _put_baht_satang(ws, row, 10, t_baht, 11, t_sat)
 
             for col in range(1, FC_COLS + 1):
                 cell = _real_cell(ws, row, col)
@@ -326,12 +336,10 @@ def generate_fourcolor_excel(
         c_baht, c_sat = format_baht_satang(cumulative)
         sum_row, grand_row = FC_END_ROW + 1, FC_END_ROW + 2
         _set(ws, sum_row, 4, "แผ่นนี้")
-        _set(ws, sum_row, 10, p_baht)
-        _set(ws, sum_row, 11, p_sat)
+        _put_baht_satang(ws, sum_row, 10, p_baht, 11, p_sat, force_int=True)
         _set(ws, grand_row, 4, "รวมทั้งสิ้น")
         _set(ws, grand_row, 6, bahttext(cumulative))
-        _set(ws, grand_row, 10, c_baht)
-        _set(ws, grand_row, 11, c_sat)
+        _put_baht_satang(ws, grand_row, 10, c_baht, 11, c_sat, force_int=True)
 
         _apply_placeholders(ws, mapping, project_name, "fourcolor", page_idx, total_pages)
         ws.print_area = f"A1:{get_column_letter(FC_COLS)}{ws.max_row}"

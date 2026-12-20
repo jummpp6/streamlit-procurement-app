@@ -17,7 +17,7 @@ from doc_processor import find_leftover_tags, process_docx
 from excel_docs import find_template, generate_fourcolor_excel, generate_space_excel, normalize_items
 from invoice_ui import render_scanner
 from modes import Mode
-from replacements import build_replacements
+from replacements import build_replacements, excel_extra_vars
 from shop_dialogs import add_shop_dialog, edit_shop_dialog
 from utils import (
     add_business_days, bahttext, fiscal_year_be, format_thai_date, parse_int, parse_number,
@@ -460,14 +460,7 @@ def _rename_template(file_name, parcel_no):
     return re.sub(r"\d+-\d+", lambda _m: parcel_no, file_name) if parcel_no else file_name
 
 
-def _extra_vars(f):
-    """ตัวแปรเพิ่มสำหรับไฟล์ Excel (ชื่อเดียวกับแท็ก Word)"""
-    return {
-        "FISCAL_YEAR": to_thai_num(fiscal_year_be(f["doc_date"])) if f.get("doc_date") else "",
-        "DIRECTOR_NAME": f.get("director_name") or "",
-        "PROCUREMENT_HEAD_NAME": f.get("head_name") or "",
-        "DEPUTY_RESOURCES_NAME": f.get("deputy_name") or "",
-    }
+_extra_vars = excel_extra_vars   # ไฟล์ Excel ใช้เลขอารบิก
 
 
 def _generate(m, f, replacements, template_files, shop_count, buy_count, check_count, items_df):

@@ -23,6 +23,18 @@ _TO_ARABIC = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
 
 
 # ---------- ตัวเลข / ข้อความ ----------
+# กลุ่มตัวเลข (รวมจุด/จุลภาคคั่น เช่น 1,750.50) ที่ "ไม่ติด" ตัวอักษรอังกฤษหรือตัวเลขอื่นทั้งสองด้าน
+_STANDALONE_NUMBER = re.compile(r"(?<![A-Za-z\d])\d+(?:[.,]\d+)*(?![A-Za-z\d])")
+
+
+def thai_digits_in_text(text):
+    """แปลงเลขอารบิกในข้อความเป็นเลขไทย ยกเว้นเลขที่ติดกับตัวอักษรอังกฤษ (A4, GT52, 3M, MT261495)
+    เพราะเป็นรหัสรุ่น/ชื่อเฉพาะ แปลงแล้วความหมายเพี้ยน  ความยาวข้อความไม่เปลี่ยน"""
+    if not text:
+        return text
+    return _STANDALONE_NUMBER.sub(lambda m: m.group().translate(_TO_THAI), text)
+
+
 def to_thai_num(text):
     if text is None or text == "":
         return ""
